@@ -1,4 +1,4 @@
-#include "lazyflow/cancel.hpp"
+#include "kflow/cancel.hpp"
 
 #include <atomic>
 #include <mutex>
@@ -6,7 +6,7 @@
 #include <utility>
 #include <vector>
 
-namespace lazyflow {
+namespace kflow {
 
 struct CancelRegistration::State {
   std::atomic<bool> cancelled{false};

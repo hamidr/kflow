@@ -1,6 +1,6 @@
-#include "lazyflow/error.hpp"
+#include "kflow/error.hpp"
 
-namespace lazyflow {
+namespace kflow {
 
 PipeError PipeError::io(std::string message) {
   return PipeError(PipeErrorKind::Io, std::move(message));

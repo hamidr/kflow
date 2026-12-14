@@ -1,10 +1,10 @@
-#ifndef LAZYFLOW_CHANNEL_HPP
-#define LAZYFLOW_CHANNEL_HPP
+#ifndef KFLOW_CHANNEL_HPP
+#define KFLOW_CHANNEL_HPP
 
-#include "lazyflow/cancel.hpp"
-#include "lazyflow/error.hpp"
-#include "lazyflow/result.hpp"
-#include "lazyflow/runtime.hpp"
+#include "kflow/cancel.hpp"
+#include "kflow/error.hpp"
+#include "kflow/result.hpp"
+#include "kflow/runtime.hpp"
 
 #include <atomic>
 #include <coroutine>
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace lazyflow {
+namespace kflow {
 
 /// Bounded, back-pressured async channel implementing the verified handoff protocol.
 template <class T>

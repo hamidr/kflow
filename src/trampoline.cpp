@@ -1,6 +1,6 @@
-#include "lazyflow/trampoline.hpp"
+#include "kflow/trampoline.hpp"
 
-namespace lazyflow {
+namespace kflow {
 
 void drop_operator(std::unique_ptr<StepOperator> root) noexcept {
   if (!root) {

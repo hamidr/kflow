@@ -1,8 +1,8 @@
-#include "lazyflow/runtime.hpp"
+#include "kflow/runtime.hpp"
 
 #include <algorithm>
 
-namespace lazyflow {
+namespace kflow {
 
 namespace {
 

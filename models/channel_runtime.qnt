@@ -1,4 +1,4 @@
-// Constrains: include/lazyflow/channel.hpp, include/lazyflow/cancel.hpp, src/runtime.cpp
+// Constrains: include/kflow/channel.hpp, include/kflow/cancel.hpp, src/runtime.cpp
 // Models bounded async channel send/recv/close/cancel handoffs across 3 participants
 // (2 producers, 1 consumer) to catch lost wakeups, capacity violations, and close races.
 module channel_runtime {

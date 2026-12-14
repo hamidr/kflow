@@ -1,6 +1,6 @@
 #include "check.hpp"
-#include "lazyflow/error.hpp"
-#include "lazyflow/result.hpp"
+#include "kflow/error.hpp"
+#include "kflow/result.hpp"
 
 #include <memory>
 #include <string>
@@ -13,7 +13,7 @@ struct StagePayload {
 };
 
 void given_result_value_when_inspected_then_returns_value() {
-  auto r = lazyflow::Result<int, lazyflow::PipeError>::ok(42);
+  auto r = kflow::Result<int, kflow::PipeError>::ok(42);
   CHECK(r.has_value());
   CHECK(static_cast<bool>(r));
   CHECK(r.value() == 42);
@@ -21,7 +21,7 @@ void given_result_value_when_inspected_then_returns_value() {
 
 void given_result_move_only_when_moved_then_transfers_ownership() {
   auto ptr = std::make_unique<int>(99);
-  auto r = lazyflow::Result<std::unique_ptr<int>, lazyflow::PipeError>::ok(std::move(ptr));
+  auto r = kflow::Result<std::unique_ptr<int>, kflow::PipeError>::ok(std::move(ptr));
   CHECK(r.has_value());
   auto out = std::move(r).value();
   CHECK(out != nullptr);
@@ -29,24 +29,24 @@ void given_result_move_only_when_moved_then_transfers_ownership() {
 }
 
 void given_result_error_when_inspected_then_returns_error() {
-  auto r = lazyflow::Result<int, lazyflow::PipeError>::err(lazyflow::PipeError::timeout());
+  auto r = kflow::Result<int, kflow::PipeError>::err(kflow::PipeError::timeout());
   CHECK(!r.has_value());
   CHECK(!static_cast<bool>(r));
-  CHECK(r.error().kind() == lazyflow::PipeErrorKind::Timeout);
+  CHECK(r.error().kind() == kflow::PipeErrorKind::Timeout);
 }
 
 void given_void_result_when_ok_or_err_then_reports_state() {
-  auto ok = lazyflow::Result<void, lazyflow::PipeError>::ok();
+  auto ok = kflow::Result<void, kflow::PipeError>::ok();
   CHECK(ok.has_value());
 
-  auto err = lazyflow::Result<void, lazyflow::PipeError>::err(lazyflow::PipeError::closed());
+  auto err = kflow::Result<void, kflow::PipeError>::err(kflow::PipeError::closed());
   CHECK(!err.has_value());
-  CHECK(err.error().kind() == lazyflow::PipeErrorKind::Closed);
+  CHECK(err.error().kind() == kflow::PipeErrorKind::Closed);
 }
 
 void given_custom_error_when_downcast_then_recovers_typed_payload() {
-  auto err = lazyflow::PipeError::custom<StagePayload>(StagePayload{7, "negative"}, "stage failed");
-  CHECK(err.kind() == lazyflow::PipeErrorKind::Custom);
+  auto err = kflow::PipeError::custom<StagePayload>(StagePayload{7, "negative"}, "stage failed");
+  CHECK(err.kind() == kflow::PipeErrorKind::Custom);
   CHECK(err.message() == "stage failed");
 
   const auto *payload = err.downcast_ref<StagePayload>();
@@ -60,14 +60,14 @@ void given_custom_error_when_downcast_then_recovers_typed_payload() {
 }
 
 void given_standard_pipe_errors_when_formatted_then_have_distinct_kinds() {
-  CHECK(lazyflow::PipeError::io("eof").kind() == lazyflow::PipeErrorKind::Io);
-  CHECK(lazyflow::PipeError::closed().kind() == lazyflow::PipeErrorKind::Closed);
-  CHECK(lazyflow::PipeError::retry_exhausted().kind() == lazyflow::PipeErrorKind::RetryExhausted);
-  CHECK(lazyflow::PipeError::timeout().kind() == lazyflow::PipeErrorKind::Timeout);
-  CHECK(lazyflow::PipeError::memory_exceeded().kind() == lazyflow::PipeErrorKind::MemoryExceeded);
-  CHECK(lazyflow::PipeError::cancelled().kind() == lazyflow::PipeErrorKind::Cancelled);
-  CHECK(lazyflow::PipeError::custom_message("boom").kind() == lazyflow::PipeErrorKind::Custom);
-  CHECK(lazyflow::PipeError::custom_message("boom").message() == "boom");
+  CHECK(kflow::PipeError::io("eof").kind() == kflow::PipeErrorKind::Io);
+  CHECK(kflow::PipeError::closed().kind() == kflow::PipeErrorKind::Closed);
+  CHECK(kflow::PipeError::retry_exhausted().kind() == kflow::PipeErrorKind::RetryExhausted);
+  CHECK(kflow::PipeError::timeout().kind() == kflow::PipeErrorKind::Timeout);
+  CHECK(kflow::PipeError::memory_exceeded().kind() == kflow::PipeErrorKind::MemoryExceeded);
+  CHECK(kflow::PipeError::cancelled().kind() == kflow::PipeErrorKind::Cancelled);
+  CHECK(kflow::PipeError::custom_message("boom").kind() == kflow::PipeErrorKind::Custom);
+  CHECK(kflow::PipeError::custom_message("boom").message() == "boom");
 }
 
 }

@@ -1,5 +1,5 @@
-#ifndef LAZYFLOW_TESTS_CHECK_HPP
-#define LAZYFLOW_TESTS_CHECK_HPP
+#ifndef KFLOW_TESTS_CHECK_HPP
+#define KFLOW_TESTS_CHECK_HPP
 
 #include <cstdio>
 #include <cstdlib>

@@ -1,13 +1,13 @@
-#ifndef LAZYFLOW_PIPE_HPP
-#define LAZYFLOW_PIPE_HPP
+#ifndef KFLOW_PIPE_HPP
+#define KFLOW_PIPE_HPP
 
-#include "lazyflow/budget.hpp"
-#include "lazyflow/cancel.hpp"
-#include "lazyflow/error.hpp"
-#include "lazyflow/pipe_ops.hpp"
-#include "lazyflow/result.hpp"
-#include "lazyflow/runtime.hpp"
-#include "lazyflow/trampoline.hpp"
+#include "kflow/budget.hpp"
+#include "kflow/cancel.hpp"
+#include "kflow/error.hpp"
+#include "kflow/pipe_ops.hpp"
+#include "kflow/result.hpp"
+#include "kflow/runtime.hpp"
+#include "kflow/trampoline.hpp"
 
 #include <chrono>
 #include <cstddef>
@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace lazyflow {
+namespace kflow {
 
 /// Lazy, cloneable, pull-based, back-pressured async stream blueprint.
 template <class T>

@@ -1,13 +1,13 @@
-#ifndef LAZYFLOW_PIPE_OPS_HPP
-#define LAZYFLOW_PIPE_OPS_HPP
+#ifndef KFLOW_PIPE_OPS_HPP
+#define KFLOW_PIPE_OPS_HPP
 
-#include "lazyflow/budget.hpp"
-#include "lazyflow/cancel.hpp"
-#include "lazyflow/channel.hpp"
-#include "lazyflow/error.hpp"
-#include "lazyflow/result.hpp"
-#include "lazyflow/runtime.hpp"
-#include "lazyflow/trampoline.hpp"
+#include "kflow/budget.hpp"
+#include "kflow/cancel.hpp"
+#include "kflow/channel.hpp"
+#include "kflow/error.hpp"
+#include "kflow/result.hpp"
+#include "kflow/runtime.hpp"
+#include "kflow/trampoline.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace lazyflow {
+namespace kflow {
 
 /// Public extension point for custom async pull-based sources.
 template <class T>

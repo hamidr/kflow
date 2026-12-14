@@ -1,5 +1,5 @@
-#ifndef LAZYFLOW_ERROR_HPP
-#define LAZYFLOW_ERROR_HPP
+#ifndef KFLOW_ERROR_HPP
+#define KFLOW_ERROR_HPP
 
 #include <memory>
 #include <string>
@@ -7,7 +7,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace lazyflow {
+namespace kflow {
 
 namespace detail {
 

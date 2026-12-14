@@ -1,5 +1,5 @@
 #include "check.hpp"
-#include "lazyflow/lazyflow.hpp"
+#include "kflow/kflow.hpp"
 
 #include <pthread.h>
 #include <cstddef>
@@ -7,7 +7,7 @@
 
 namespace {
 
-using namespace lazyflow;
+using namespace kflow;
 
 struct StackResult {
   bool ok = false;

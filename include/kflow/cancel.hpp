@@ -1,11 +1,11 @@
-#ifndef LAZYFLOW_CANCEL_HPP
-#define LAZYFLOW_CANCEL_HPP
+#ifndef KFLOW_CANCEL_HPP
+#define KFLOW_CANCEL_HPP
 
 #include <cstdint>
 #include <functional>
 #include <memory>
 
-namespace lazyflow {
+namespace kflow {
 
 class CancelToken;
 

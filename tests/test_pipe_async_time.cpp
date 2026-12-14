@@ -1,5 +1,5 @@
 #include "check.hpp"
-#include "lazyflow/lazyflow.hpp"
+#include "kflow/kflow.hpp"
 
 #include <chrono>
 #include <optional>
@@ -8,7 +8,7 @@
 
 namespace {
 
-using namespace lazyflow;
+using namespace kflow;
 using namespace std::chrono_literals;
 
 void given_eval_map_filter_scan_when_run_then_execute_coroutines_per_element() {

@@ -1,7 +1,7 @@
 #include "check.hpp"
-#include "lazyflow/budget.hpp"
-#include "lazyflow/runtime.hpp"
-#include "lazyflow/trampoline.hpp"
+#include "kflow/budget.hpp"
+#include "kflow/runtime.hpp"
+#include "kflow/trampoline.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -10,7 +10,7 @@
 
 namespace {
 
-using namespace lazyflow;
+using namespace kflow;
 using namespace std::chrono_literals;
 
 class VecSourceOp final : public StepOperator {

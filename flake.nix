@@ -1,5 +1,5 @@
 {
-  description = "lazyflow-cpp: lazy, pull-based, back-pressured async streams for C++20";
+  description = "kflow: lazy, pull-based, back-pressured async streams for C++20";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -22,15 +22,15 @@
             then pkgs.llvmPackages_22.stdenv
             else pkgs.stdenv;
 
-          lazyflow-cpp = stdenv.mkDerivation {
-            pname = "lazyflow-cpp";
+          kflow = stdenv.mkDerivation {
+            pname = "kflow";
             version = "0.1.0";
             src = ./.;
             nativeBuildInputs = [
               pkgs.cmake
             ];
             cmakeFlags = [
-              "-DLAZYFLOW_BUILD_TESTS=ON"
+              "-DKFLOW_BUILD_TESTS=ON"
             ];
             doCheck = true;
             checkPhase = ''
@@ -40,8 +40,8 @@
         in
         {
           packages = {
-            inherit lazyflow-cpp;
-            default = lazyflow-cpp;
+            inherit kflow;
+            default = kflow;
           };
 
           devShells.default = (pkgs.mkShell.override { inherit stdenv; }) {

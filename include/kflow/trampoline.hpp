@@ -1,10 +1,10 @@
-#ifndef LAZYFLOW_TRAMPOLINE_HPP
-#define LAZYFLOW_TRAMPOLINE_HPP
+#ifndef KFLOW_TRAMPOLINE_HPP
+#define KFLOW_TRAMPOLINE_HPP
 
-#include "lazyflow/budget.hpp"
-#include "lazyflow/error.hpp"
-#include "lazyflow/result.hpp"
-#include "lazyflow/runtime.hpp"
+#include "kflow/budget.hpp"
+#include "kflow/error.hpp"
+#include "kflow/result.hpp"
+#include "kflow/runtime.hpp"
 
 #include <cstddef>
 #include <cstdlib>
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace lazyflow {
+namespace kflow {
 
 /// Base type for type-erased element chunks passed between StepOperators.
 struct ChunkBase {

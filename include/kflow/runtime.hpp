@@ -1,9 +1,9 @@
-#ifndef LAZYFLOW_RUNTIME_HPP
-#define LAZYFLOW_RUNTIME_HPP
+#ifndef KFLOW_RUNTIME_HPP
+#define KFLOW_RUNTIME_HPP
 
-#include "lazyflow/cancel.hpp"
-#include "lazyflow/error.hpp"
-#include "lazyflow/result.hpp"
+#include "kflow/cancel.hpp"
+#include "kflow/error.hpp"
+#include "kflow/result.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace lazyflow {
+namespace kflow {
 
 /// Lazy C++20 coroutine task with symmetric transfer and no exceptions.
 template <class T = void>
@@ -186,7 +186,7 @@ class Task<void> {
   std::coroutine_handle<promise_type> handle_;
 };
 
-/// Self-contained thread-pool executor and timer wheel for lazyflow coroutines.
+/// Self-contained thread-pool executor and timer wheel for kflow coroutines.
 class Runtime {
  public:
   using Clock = std::chrono::steady_clock;

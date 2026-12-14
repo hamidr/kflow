@@ -1,12 +1,12 @@
-#ifndef LAZYFLOW_RESULT_HPP
-#define LAZYFLOW_RESULT_HPP
+#ifndef KFLOW_RESULT_HPP
+#define KFLOW_RESULT_HPP
 
 #include <cstdlib>
 #include <type_traits>
 #include <utility>
 #include <variant>
 
-namespace lazyflow {
+namespace kflow {
 
 namespace detail {
 

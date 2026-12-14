@@ -1,5 +1,5 @@
 #include "check.hpp"
-#include "lazyflow/lazyflow.hpp"
+#include "kflow/kflow.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -10,7 +10,7 @@
 
 namespace {
 
-using namespace lazyflow;
+using namespace kflow;
 
 class AtomicBudget final : public MemoryBudget {
  public:

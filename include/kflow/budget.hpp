@@ -1,8 +1,8 @@
-#ifndef LAZYFLOW_BUDGET_HPP
-#define LAZYFLOW_BUDGET_HPP
+#ifndef KFLOW_BUDGET_HPP
+#define KFLOW_BUDGET_HPP
 
-#include "lazyflow/error.hpp"
-#include "lazyflow/result.hpp"
+#include "kflow/error.hpp"
+#include "kflow/result.hpp"
 
 #include <cstddef>
 #include <functional>
@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace lazyflow {
+namespace kflow {
 
 /// Error returned when a MemoryBudget rejects a charge.
 struct MemoryExceeded {};

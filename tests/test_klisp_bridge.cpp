@@ -1,6 +1,6 @@
 #include "check.hpp"
 #include "klisp.hpp"
-#include "lazyflow/klisp_bridge.hpp"
+#include "kflow/klisp.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -51,30 +51,30 @@ void given_host_source_effectful_map_take_fold_when_driven_then_matches_pipe_app
                                          "    (fn [acc x] (+ acc x))))"),
                      "sum_top");
 
-  lazyflow::klisp_bridge::PipeRegistry registry;
+  kflow::klisp::PipeRegistry registry;
   registry.register_source(
       "events",
       [](const std::vector<klisp::Value> &args)
-          -> lazyflow::Result<lazyflow::Pipe<klisp::Value>, lazyflow::PipeError> {
+          -> kflow::Result<kflow::Pipe<klisp::Value>, kflow::PipeError> {
         std::int64_t n = args[0].as_int().value();
         std::vector<klisp::Value> items;
         for (std::int64_t i = 1; i <= n; ++i) {
           items.push_back(make_int(i));
         }
-        return lazyflow::Result<lazyflow::Pipe<klisp::Value>, lazyflow::PipeError>::ok(
-            lazyflow::Pipe<klisp::Value>::from_vec(std::move(items)));
+        return kflow::Result<kflow::Pipe<klisp::Value>, kflow::PipeError>::ok(
+            kflow::Pipe<klisp::Value>::from_vec(std::move(items)));
       });
   registry.register_command(
       "enrich",
       [](std::vector<klisp::Value> args)
-          -> lazyflow::Task<lazyflow::Result<klisp::Value, std::string>> {
-        co_await lazyflow::Runtime::current()->yield();
+          -> kflow::Task<kflow::Result<klisp::Value, std::string>> {
+        co_await kflow::Runtime::current()->yield();
         std::int64_t x = args[0].as_int().value();
-        co_return lazyflow::Result<klisp::Value, std::string>::ok(make_int(x * 10));
+        co_return kflow::Result<klisp::Value, std::string>::ok(make_int(x * 10));
       });
 
-  lazyflow::Runtime rt(2);
-  auto res = rt.block_on(lazyflow::klisp_bridge::drive(fn, {make_int(6)}, registry));
+  kflow::Runtime rt(2);
+  auto res = rt.block_on(kflow::klisp::drive(fn, {make_int(6)}, registry));
   CHECK(res.has_value());
   if (res.has_value()) {
     CHECK(ok_klisp(res.value().as_int(), "sum_top int") == 90);
@@ -93,11 +93,11 @@ void given_stage_fail_with_recover_when_driven_then_preserves_typed_failure() {
                           "    err []))"),
       "safe_collect");
 
-  lazyflow::klisp_bridge::PipeRegistry registry;
-  lazyflow::Runtime rt(2);
+  kflow::klisp::PipeRegistry registry;
+  kflow::Runtime rt(2);
 
   auto ok_list = ok_klisp(klisp::Value::list({make_int(1), make_int(2), make_int(3)}), "ok_list");
-  auto ok_res = rt.block_on(lazyflow::klisp_bridge::drive(fn, {ok_list}, registry));
+  auto ok_res = rt.block_on(kflow::klisp::drive(fn, {ok_list}, registry));
   CHECK(ok_res.has_value());
   if (ok_res.has_value()) {
     CHECK(ok_klisp(ok_res.value().to_edn(), "ok_edn") == "[2 4 6]");
@@ -105,7 +105,7 @@ void given_stage_fail_with_recover_when_driven_then_preserves_typed_failure() {
 
   auto bad_list =
       ok_klisp(klisp::Value::list({make_int(1), make_int(-5), make_int(3)}), "bad_list");
-  auto bad_res = rt.block_on(lazyflow::klisp_bridge::drive(fn, {bad_list}, registry));
+  auto bad_res = rt.block_on(kflow::klisp::drive(fn, {bad_list}, registry));
   CHECK(bad_res.has_value());
   if (bad_res.has_value()) {
     CHECK(ok_klisp(bad_res.value().to_edn(), "bad_edn") == "[]");
@@ -114,15 +114,15 @@ void given_stage_fail_with_recover_when_driven_then_preserves_typed_failure() {
 
 void given_iterate_unfold_scan_chunks_enumerate_zip_merge_when_driven_then_succeed() {
   auto dialect = make_test_dialect();
-  lazyflow::klisp_bridge::PipeRegistry registry;
-  lazyflow::Runtime rt(4);
+  kflow::klisp::PipeRegistry registry;
+  kflow::Runtime rt(4);
 
   auto iter_fn = ok_klisp(
       klisp::declare_with(
           dialect, "iter_test",
           "(fn [] (pipe/collect (pipe/take (pipe/drop (pipe/iterate 1 (fn [x] (* x 2))) 1) 4)))"),
       "iter_test");
-  auto iter_res = rt.block_on(lazyflow::klisp_bridge::drive(iter_fn, {}, registry));
+  auto iter_res = rt.block_on(kflow::klisp::drive(iter_fn, {}, registry));
   CHECK(iter_res.has_value());
   if (iter_res.has_value()) {
     CHECK(ok_klisp(iter_res.value().to_edn(), "iter_edn") == "[2 4 8 16]");
@@ -133,7 +133,7 @@ void given_iterate_unfold_scan_chunks_enumerate_zip_merge_when_driven_then_succe
           dialect, "scan_chunks",
           "(fn [] (pipe/collect (pipe/chunks (pipe/scan (pipe/from-list [1 2 3 4]) 0 (fn [a x] (+ a x))) 2)))"),
       "scan_chunks");
-  auto sc_res = rt.block_on(lazyflow::klisp_bridge::drive(scan_chunks_fn, {}, registry));
+  auto sc_res = rt.block_on(kflow::klisp::drive(scan_chunks_fn, {}, registry));
   CHECK(sc_res.has_value());
   if (sc_res.has_value()) {
     CHECK(ok_klisp(sc_res.value().to_edn(), "scan_chunks_edn") == "[[1 3] [6 10]]");
@@ -144,7 +144,7 @@ void given_iterate_unfold_scan_chunks_enumerate_zip_merge_when_driven_then_succe
           dialect, "flat_zip",
           "(fn [] (pipe/count (pipe/zip (pipe/flat-map (pipe/from-list [1 2]) (fn [x] (pipe/from-list (cons x (cons (* x 10) []))))) (pipe/from-list [100 200 300]))))"),
       "flat_zip");
-  auto fz_res = rt.block_on(lazyflow::klisp_bridge::drive(flat_zip_fn, {}, registry));
+  auto fz_res = rt.block_on(kflow::klisp::drive(flat_zip_fn, {}, registry));
   CHECK(fz_res.has_value());
   if (fz_res.has_value()) {
     CHECK(ok_klisp(fz_res.value().as_int(), "flat_zip int") == 3);
@@ -155,7 +155,7 @@ void given_iterate_unfold_scan_chunks_enumerate_zip_merge_when_driven_then_succe
           dialect, "merge_count",
           "(fn [] (pipe/count (pipe/merge (cons (pipe/from-list [1 2]) (cons (pipe/from-list [3 4 5]) [])))))"),
       "merge_count");
-  auto m_res = rt.block_on(lazyflow::klisp_bridge::drive(merge_fn, {}, registry));
+  auto m_res = rt.block_on(kflow::klisp::drive(merge_fn, {}, registry));
   CHECK(m_res.has_value());
   if (m_res.has_value()) {
     CHECK(ok_klisp(m_res.value().as_int(), "merge_count int") == 5);
@@ -171,17 +171,17 @@ void given_for_each_with_command_when_driven_then_invokes_handler_per_element() 
       "run_fe");
 
   auto total = std::make_shared<std::atomic<std::int64_t>>(0);
-  lazyflow::klisp_bridge::PipeRegistry registry;
+  kflow::klisp::PipeRegistry registry;
   registry.register_command(
       "record",
       [total](std::vector<klisp::Value> args)
-          -> lazyflow::Task<lazyflow::Result<klisp::Value, std::string>> {
+          -> kflow::Task<kflow::Result<klisp::Value, std::string>> {
         total->fetch_add(args[0].as_int().value(), std::memory_order_relaxed);
-        co_return lazyflow::Result<klisp::Value, std::string>::ok(klisp::Value::unit().value());
+        co_return kflow::Result<klisp::Value, std::string>::ok(klisp::Value::unit().value());
       });
 
-  lazyflow::Runtime rt(2);
-  auto res = rt.block_on(lazyflow::klisp_bridge::drive(fn, {}, registry));
+  kflow::Runtime rt(2);
+  auto res = rt.block_on(kflow::klisp::drive(fn, {}, registry));
   CHECK(res.has_value());
   if (res.has_value()) {
     CHECK(ok_klisp(res.value().as_int(), "for_each count") == 3);
@@ -197,12 +197,12 @@ void given_max_elements_limit_when_exceeded_then_fails_with_budget_error() {
           "(fn [] (pipe/collect (pipe/take (pipe/iterate 0 (fn [x] (+ x 1))) 100)))"),
       "too_many");
 
-  lazyflow::klisp_bridge::PipeRegistry registry;
-  lazyflow::klisp_bridge::PipeLimits limits;
+  kflow::klisp::PipeRegistry registry;
+  kflow::klisp::PipeLimits limits;
   limits.max_elements = 10;
 
-  lazyflow::Runtime rt(2);
-  auto res = rt.block_on(lazyflow::klisp_bridge::drive(fn, {}, registry, limits));
+  kflow::Runtime rt(2);
+  auto res = rt.block_on(kflow::klisp::drive(fn, {}, registry, limits));
   CHECK(!res.has_value());
 }
 
@@ -214,9 +214,9 @@ void given_timeout_stage_when_source_too_slow_then_fails_with_timeout() {
           "(fn [] (pipe/collect (pipe/timeout (pipe/delay-by (pipe/from-list [1 2]) 120) 20)))"),
       "slow_pipe");
 
-  lazyflow::klisp_bridge::PipeRegistry registry;
-  lazyflow::Runtime rt(2);
-  auto res = rt.block_on(lazyflow::klisp_bridge::drive(fn, {}, registry));
+  kflow::klisp::PipeRegistry registry;
+  kflow::Runtime rt(2);
+  auto res = rt.block_on(kflow::klisp::drive(fn, {}, registry));
   CHECK(!res.has_value());
 }
 
@@ -238,7 +238,7 @@ void given_pure_stage_chain_when_planned_then_fuses_into_single_op_and_splits_on
   auto pure_out = pure_fn.call({});
   CHECK(pure_out.result.has_value());
   auto pure_pipe = ok_klisp(pure_out.result.value().as_pipe(), "pure_pipe");
-  auto pure_plan = lazyflow::klisp_bridge::plan_lowered_ops(pure_fn, pure_pipe);
+  auto pure_plan = kflow::klisp::plan_lowered_ops(pure_fn, pure_pipe);
   CHECK(pure_plan.has_value());
   if (pure_plan.has_value()) {
     CHECK(pure_plan.value().size() == 1);
@@ -258,9 +258,9 @@ void given_pure_stage_chain_when_planned_then_fuses_into_single_op_and_splits_on
           "        (fn [x] (if (> x 3) (some (* x 10)) nil))) "
           "      (fn [x] (+ x 1)))))"),
       "pure_chain_collect");
-  lazyflow::klisp_bridge::PipeRegistry registry;
-  lazyflow::Runtime rt(2);
-  auto collected = rt.block_on(lazyflow::klisp_bridge::drive(collect_fn, {}, registry));
+  kflow::klisp::PipeRegistry registry;
+  kflow::Runtime rt(2);
+  auto collected = rt.block_on(kflow::klisp::drive(collect_fn, {}, registry));
   CHECK(collected.has_value());
   if (collected.has_value()) {
     CHECK(ok_klisp(collected.value().to_edn(), "pure_chain_edn") == "[41 51 61]");
@@ -279,7 +279,7 @@ void given_pure_stage_chain_when_planned_then_fuses_into_single_op_and_splits_on
   auto mixed_out = mixed_fn.call({});
   CHECK(mixed_out.result.has_value());
   auto mixed_pipe = ok_klisp(mixed_out.result.value().as_pipe(), "mixed_pipe");
-  auto mixed_plan = lazyflow::klisp_bridge::plan_lowered_ops(mixed_fn, mixed_pipe);
+  auto mixed_plan = kflow::klisp::plan_lowered_ops(mixed_fn, mixed_pipe);
   CHECK(mixed_plan.has_value());
   if (mixed_plan.has_value()) {
     CHECK(mixed_plan.value().size() == 3);
@@ -307,9 +307,9 @@ void given_branched_pipe_with_shared_prefix_when_planned_then_reuses_fused_segme
   auto left_pipe = ok_klisp(merged.head_input(0), "left_pipe");
   auto right_pipe = ok_klisp(merged.head_input(1), "right_pipe");
 
-  lazyflow::klisp_bridge::PrefixCache cache;
-  auto left_plan = lazyflow::klisp_bridge::plan_lowered_ops(fn, left_pipe, &cache);
-  auto right_plan = lazyflow::klisp_bridge::plan_lowered_ops(fn, right_pipe, &cache);
+  kflow::klisp::PrefixCache cache;
+  auto left_plan = kflow::klisp::plan_lowered_ops(fn, left_pipe, &cache);
+  auto right_plan = kflow::klisp::plan_lowered_ops(fn, right_pipe, &cache);
   CHECK(left_plan.has_value() && right_plan.has_value());
   if (left_plan.has_value() && right_plan.has_value()) {
     CHECK(left_plan.value().size() == 1);
@@ -326,18 +326,18 @@ void given_branched_pipe_with_shared_prefix_when_planned_then_reuses_fused_segme
 }
 
 void given_value_heap_budget_when_collect_exceeds_cap_then_fails_and_releases_to_zero() {
-  class AtomicBudget final : public lazyflow::MemoryBudget {
+  class AtomicBudget final : public kflow::MemoryBudget {
    public:
     explicit AtomicBudget(std::size_t cap) : cap_(cap) {}
-    lazyflow::Result<void, lazyflow::MemoryExceeded> charge(std::size_t bytes) override {
+    kflow::Result<void, kflow::MemoryExceeded> charge(std::size_t bytes) override {
       std::size_t cur = used_.load(std::memory_order_relaxed);
       for (;;) {
         if (bytes > cap_ || cur > cap_ - bytes) {
-          return lazyflow::Result<void, lazyflow::MemoryExceeded>::err(lazyflow::MemoryExceeded{});
+          return kflow::Result<void, kflow::MemoryExceeded>::err(kflow::MemoryExceeded{});
         }
         if (used_.compare_exchange_weak(cur, cur + bytes, std::memory_order_acq_rel,
                                         std::memory_order_relaxed)) {
-          return lazyflow::Result<void, lazyflow::MemoryExceeded>::ok();
+          return kflow::Result<void, kflow::MemoryExceeded>::ok();
         }
       }
     }
@@ -359,12 +359,12 @@ void given_value_heap_budget_when_collect_exceeds_cap_then_fails_and_releases_to
       "big_strings");
 
   auto budget = std::make_shared<AtomicBudget>(64);
-  lazyflow::klisp_bridge::PipeRegistry registry;
-  lazyflow::klisp_bridge::PipeLimits limits;
+  kflow::klisp::PipeRegistry registry;
+  kflow::klisp::PipeLimits limits;
   limits.budget = budget;
 
-  lazyflow::Runtime rt(2);
-  auto res = rt.block_on(lazyflow::klisp_bridge::drive(fn, {}, registry, limits));
+  kflow::Runtime rt(2);
+  auto res = rt.block_on(kflow::klisp::drive(fn, {}, registry, limits));
   CHECK(!res.has_value());
   CHECK(budget->used() == 0);
 }
