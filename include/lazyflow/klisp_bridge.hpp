@@ -75,6 +75,79 @@ class PipeRegistry {
   std::unordered_map<std::string, std::shared_ptr<CommandHandler>> commands_;
 };
 
+/// Discriminant for a pure fusable stage step.
+enum class FusedStepKind {
+  Map,
+  Filter,
+  FilterMap,
+};
+
+/// One pure stage step inside a fused run.
+struct FusedStep {
+  FusedStepKind kind;
+  klisp::Func func;
+};
+
+/// Prefix slice (0..len) of a shared immutable array of fused steps.
+struct FusedSegment {
+  std::shared_ptr<const std::vector<FusedStep>> steps;
+  std::size_t len = 0;
+};
+
+/// Persistent singly-linked list of fused segments with iterative destruction.
+struct FusedRun {
+  FusedSegment last;
+  std::shared_ptr<FusedRun> earlier;
+
+  FusedRun(FusedSegment seg, std::shared_ptr<FusedRun> prev)
+      : last(std::move(seg)), earlier(std::move(prev)) {}
+
+  ~FusedRun() {
+    auto cur = std::move(earlier);
+    while (cur && cur.use_count() == 1) {
+      auto next = std::move(cur->earlier);
+      cur = std::move(next);
+    }
+  }
+};
+
+/// One lowered operator in a planned pipe: either a fused pure run or one stage index.
+struct LoweredOp {
+  std::shared_ptr<FusedRun> fused_run;
+  std::size_t stage_index = 0;
+
+  bool is_fused() const noexcept { return fused_run != nullptr; }
+
+  static LoweredOp fused(std::shared_ptr<FusedRun> run) {
+    return LoweredOp{std::move(run), 0};
+  }
+
+  static LoweredOp stage(std::size_t idx) { return LoweredOp{{}, idx}; }
+};
+
+/// Cache keyed by klisp StagePrefixId so branched pipes reuse fused segments in O(1) memory.
+class PrefixCache {
+ public:
+  struct Entry {
+    std::vector<LoweredOp> ops;
+  };
+
+  const Entry *find(std::uint64_t prefix_id) const {
+    auto it = entries_.find(prefix_id);
+    if (it == entries_.end()) {
+      return nullptr;
+    }
+    return &it->second;
+  }
+
+  void insert(std::uint64_t prefix_id, Entry entry) {
+    entries_.emplace(prefix_id, std::move(entry));
+  }
+
+ private:
+  std::unordered_map<std::uint64_t, Entry> entries_;
+};
+
 namespace detail {
 
 class ByteCapBudget final : public MemoryBudget {
@@ -478,10 +551,182 @@ class UnfoldPull final : public PullOperator<klisp::Value> {
   std::shared_ptr<StreamBudgetState> state_;
 };
 
+inline std::shared_ptr<MemoryContext> make_memory_context(std::shared_ptr<MemoryBudget> budget) {
+  auto ctx = std::make_shared<MemoryContext>(std::move(budget));
+  ctx->with_sizer<klisp::Value>([](const klisp::Value &v) {
+    auto bytes = v.heap_bytes();
+    return bytes ? bytes.value() : sizeof(klisp::Value);
+  });
+  ctx->with_vec_sizer<klisp::Value>();
+  ctx->with_pair_sizer<klisp::Value, klisp::Value>();
+  return ctx;
+}
+
+inline std::optional<FusedStep> try_fusable_stage(const klisp::CompiledFn &owner,
+                                                  const klisp::Pipe &kpipe, std::size_t idx) {
+  auto kind = kpipe.stage_kind(idx);
+  FusedStepKind fkind;
+  if (kind == klisp::PipeStageKind::Map) {
+    fkind = FusedStepKind::Map;
+  } else if (kind == klisp::PipeStageKind::Filter) {
+    fkind = FusedStepKind::Filter;
+  } else if (kind == klisp::PipeStageKind::FilterMap) {
+    fkind = FusedStepKind::FilterMap;
+  } else {
+    return std::nullopt;
+  }
+  auto fn = kpipe.stage_func(idx);
+  if (!fn) {
+    return std::nullopt;
+  }
+  auto eff = owner.func_has_effects(fn.value());
+  if (eff && eff.value()) {
+    return std::nullopt;
+  }
+  return FusedStep{fkind, std::move(fn).value()};
+}
+
+inline Result<std::optional<klisp::Value>, PipeError> apply_fused_run(
+    const FusedRun &run, klisp::Value elem, const klisp::CompiledFn &owner,
+    const PipeLimits &limits, const std::shared_ptr<StreamBudgetState> &state) {
+  std::vector<const FusedSegment *> segments;
+  for (const FusedRun *cur = &run; cur != nullptr; cur = cur->earlier.get()) {
+    segments.push_back(&cur->last);
+  }
+  klisp::Value current = std::move(elem);
+  for (std::size_t si = segments.size(); si > 0; --si) {
+    const FusedSegment &seg = *segments[si - 1];
+    for (std::size_t i = 0; i < seg.len; ++i) {
+      const FusedStep &step = (*seg.steps)[i];
+      if (step.kind == FusedStepKind::Map) {
+        auto out = eval_pure_func(owner, step.func, {std::move(current)}, limits, state);
+        if (!out) {
+          return Result<std::optional<klisp::Value>, PipeError>::err(std::move(out).error());
+        }
+        current = std::move(out).value();
+      } else if (step.kind == FusedStepKind::Filter) {
+        auto out = eval_pure_func(owner, step.func, {current}, limits, state);
+        if (!out) {
+          return Result<std::optional<klisp::Value>, PipeError>::err(std::move(out).error());
+        }
+        auto b = out.value().as_bool();
+        if (!b) {
+          return Result<std::optional<klisp::Value>, PipeError>::err(
+              PipeError::custom_message(std::string(b.error().message())));
+        }
+        if (!b.value()) {
+          return Result<std::optional<klisp::Value>, PipeError>::ok(std::nullopt);
+        }
+      } else {
+        auto out = eval_pure_func(owner, step.func, {std::move(current)}, limits, state);
+        if (!out) {
+          return Result<std::optional<klisp::Value>, PipeError>::err(std::move(out).error());
+        }
+        auto is_some = out.value().is_some();
+        if (!is_some) {
+          return Result<std::optional<klisp::Value>, PipeError>::err(
+              PipeError::custom_message(std::string(is_some.error().message())));
+        }
+        if (!is_some.value()) {
+          return Result<std::optional<klisp::Value>, PipeError>::ok(std::nullopt);
+        }
+        auto inner = out.value().some_value();
+        if (!inner) {
+          return Result<std::optional<klisp::Value>, PipeError>::err(
+              PipeError::custom_message(std::string(inner.error().message())));
+        }
+        current = std::move(inner).value();
+      }
+    }
+  }
+  return Result<std::optional<klisp::Value>, PipeError>::ok(std::move(current));
+}
+
+inline Result<std::vector<LoweredOp>, PipeError> plan_ops_internal(
+    const klisp::CompiledFn &owner, const klisp::Pipe &kpipe, PrefixCache *cache) {
+  auto stage_count_res = kpipe.stage_count();
+  if (!stage_count_res) {
+    return Result<std::vector<LoweredOp>, PipeError>::err(
+        PipeError::custom_message(std::string(stage_count_res.error().message())));
+  }
+  std::size_t n = stage_count_res.value();
+  std::vector<LoweredOp> ops;
+  std::size_t start_idx = 0;
+
+  if (cache != nullptr && n > 0) {
+    for (std::size_t idx = n; idx > 0; --idx) {
+      auto pid = kpipe.stage_prefix_id(idx - 1);
+      if (pid) {
+        if (const auto *entry = cache->find(pid.value())) {
+          ops = entry->ops;
+          start_idx = idx;
+          break;
+        }
+      }
+    }
+  }
+
+  std::shared_ptr<FusedRun> inherited;
+  if (!ops.empty() && ops.back().is_fused()) {
+    inherited = std::move(ops.back().fused_run);
+    ops.pop_back();
+  }
+
+  std::vector<FusedStep> pending_steps;
+  std::vector<std::uint64_t> pending_pids;
+
+  auto flush_run = [&]() {
+    if (pending_steps.empty()) {
+      if (inherited) {
+        ops.push_back(LoweredOp::fused(std::move(inherited)));
+      }
+      return;
+    }
+    auto shared_steps = std::make_shared<const std::vector<FusedStep>>(std::move(pending_steps));
+    pending_steps.clear();
+    if (cache != nullptr) {
+      for (std::size_t k = 0; k < pending_pids.size(); ++k) {
+        if (pending_pids[k] != 0) {
+          std::vector<LoweredOp> snap = ops;
+          auto prefix_run =
+              std::make_shared<FusedRun>(FusedSegment{shared_steps, k + 1}, inherited);
+          snap.push_back(LoweredOp::fused(std::move(prefix_run)));
+          cache->insert(pending_pids[k], PrefixCache::Entry{std::move(snap)});
+        }
+      }
+    }
+    pending_pids.clear();
+    auto full_run = std::make_shared<FusedRun>(
+        FusedSegment{shared_steps, shared_steps->size()}, std::move(inherited));
+    ops.push_back(LoweredOp::fused(std::move(full_run)));
+  };
+
+  for (std::size_t s = start_idx; s < n; ++s) {
+    auto fusable = try_fusable_stage(owner, kpipe, s);
+    if (fusable.has_value()) {
+      pending_steps.push_back(std::move(*fusable));
+      auto pid = kpipe.stage_prefix_id(s);
+      pending_pids.push_back(pid ? pid.value() : 0);
+    } else {
+      flush_run();
+      ops.push_back(LoweredOp::stage(s));
+      if (cache != nullptr) {
+        auto pid = kpipe.stage_prefix_id(s);
+        if (pid) {
+          cache->insert(pid.value(), PrefixCache::Entry{ops});
+        }
+      }
+    }
+  }
+  flush_run();
+
+  return Result<std::vector<LoweredOp>, PipeError>::ok(std::move(ops));
+}
+
 inline Result<Pipe<klisp::Value>, PipeError> lower_pipe_with_state(
     const klisp::CompiledFn &owner, const klisp::Pipe &kpipe,
     const std::shared_ptr<const PipeRegistry> &registry, const PipeLimits &limits,
-    const std::shared_ptr<StreamBudgetState> &state) {
+    const std::shared_ptr<StreamBudgetState> &state, PrefixCache *cache = nullptr) {
   auto ok = state->check_cancel(limits);
   if (!ok) {
     return Result<Pipe<klisp::Value>, PipeError>::err(std::move(ok).error());
@@ -620,7 +865,7 @@ inline Result<Pipe<klisp::Value>, PipeError> lower_pipe_with_state(
           return Result<Pipe<klisp::Value>, PipeError>::err(
               PipeError::custom_message(std::string(in_pipe.error().message())));
         }
-        auto lowered = lower_pipe_with_state(owner, in_pipe.value(), registry, limits, state);
+        auto lowered = lower_pipe_with_state(owner, in_pipe.value(), registry, limits, state, cache);
         if (!lowered) {
           return lowered;
         }
@@ -636,11 +881,11 @@ inline Result<Pipe<klisp::Value>, PipeError> lower_pipe_with_state(
         return Result<Pipe<klisp::Value>, PipeError>::err(
             PipeError::custom_message("invalid pipe/zip inputs"));
       }
-      auto left = lower_pipe_with_state(owner, left_in.value(), registry, limits, state);
+      auto left = lower_pipe_with_state(owner, left_in.value(), registry, limits, state, cache);
       if (!left) {
         return left;
       }
-      auto right = lower_pipe_with_state(owner, right_in.value(), registry, limits, state);
+      auto right = lower_pipe_with_state(owner, right_in.value(), registry, limits, state, cache);
       if (!right) {
         return right;
       }
@@ -661,13 +906,22 @@ inline Result<Pipe<klisp::Value>, PipeError> lower_pipe_with_state(
           PipeError::custom_message("unsupported klisp pipe head kind"));
   }
 
-  auto stage_count = kpipe.stage_count();
-  if (!stage_count) {
-    return Result<Pipe<klisp::Value>, PipeError>::err(
-        PipeError::custom_message(std::string(stage_count.error().message())));
+  auto planned = plan_ops_internal(owner, kpipe, cache);
+  if (!planned) {
+    return Result<Pipe<klisp::Value>, PipeError>::err(std::move(planned).error());
   }
 
-  for (std::size_t s = 0; s < stage_count.value(); ++s) {
+  for (const auto &op : planned.value()) {
+    if (op.is_fused()) {
+      auto run = op.fused_run;
+      stream = stream.try_filter_map(
+          [owner, run, limits, state](klisp::Value item)
+              -> Result<std::optional<klisp::Value>, PipeError> {
+            return apply_fused_run(*run, std::move(item), owner, limits, state);
+          });
+      continue;
+    }
+    std::size_t s = op.stage_index;
     switch (kpipe.stage_kind(s)) {
       case klisp::PipeStageKind::Map: {
         auto fn = kpipe.stage_func(s);
@@ -1020,8 +1274,7 @@ inline Result<Pipe<klisp::Value>, PipeError> lower_pipe_with_state(
 
   stream = stream.with_cancel(limits.cancel);
   if (auto budget = state->resolved_budget(limits)) {
-    auto ctx = std::make_shared<MemoryContext>(std::move(budget));
-    stream = stream.with_memory_budget(std::move(ctx));
+    stream = stream.with_memory_budget(make_memory_context(std::move(budget)));
   }
   return Result<Pipe<klisp::Value>, PipeError>::ok(std::move(stream));
 }
@@ -1035,7 +1288,8 @@ inline Task<Result<klisp::Value, PipeError>> run_terminal_with_state(
     co_return Result<klisp::Value, PipeError>::err(
         PipeError::custom_message(std::string(kpipe.error().message())));
   }
-  auto lowered = lower_pipe_with_state(owner, kpipe.value(), registry, limits, state);
+  PrefixCache cache;
+  auto lowered = lower_pipe_with_state(owner, kpipe.value(), registry, limits, state, &cache);
   if (!lowered) {
     co_return Result<klisp::Value, PipeError>::err(std::move(lowered).error());
   }
@@ -1150,14 +1404,22 @@ inline Task<Result<klisp::Value, PipeError>> run_terminal_with_state(
 
 }
 
+/// Plans lowered operators for a klisp::Pipe, fusing maximal pure Map/Filter/FilterMap
+/// runs and reusing shared FusedSegments when a PrefixCache is supplied.
+inline Result<std::vector<LoweredOp>, PipeError> plan_lowered_ops(
+    const klisp::CompiledFn &owner, const klisp::Pipe &pipe, PrefixCache *cache = nullptr) {
+  return detail::plan_ops_internal(owner, pipe, cache);
+}
+
 /// Lowers a klisp::Pipe blueprint into a lazyflow::Pipe<klisp::Value>.
 inline Result<Pipe<klisp::Value>, PipeError> lower_pipe(const klisp::CompiledFn &owner,
                                                         const klisp::Pipe &pipe,
                                                         const PipeRegistry &registry,
-                                                        const PipeLimits &limits = {}) {
+                                                        const PipeLimits &limits = {},
+                                                        PrefixCache *cache = nullptr) {
   auto reg = std::make_shared<PipeRegistry>(registry);
   auto state = std::make_shared<detail::StreamBudgetState>();
-  return detail::lower_pipe_with_state(owner, pipe, reg, limits, state);
+  return detail::lower_pipe_with_state(owner, pipe, reg, limits, state, cache);
 }
 
 /// Runs a single klisp::PipeTerminal to completion on lazyflow.

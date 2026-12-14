@@ -220,6 +220,155 @@ void given_timeout_stage_when_source_too_slow_then_fails_with_timeout() {
   CHECK(!res.has_value());
 }
 
+void given_pure_stage_chain_when_planned_then_fuses_into_single_op_and_splits_on_effects() {
+  auto dialect = make_test_dialect();
+  auto pure_fn = ok_klisp(
+      klisp::declare_with(
+          dialect, "pure_chain",
+          "(fn [] "
+          "  (pipe/map "
+          "    (pipe/filter-map "
+          "      (pipe/filter "
+          "        (pipe/map (pipe/from-list [1 2 3 4 5]) (fn [x] (+ x 1))) "
+          "        (fn [x] (> x 2))) "
+          "      (fn [x] (if (> x 3) (some (* x 10)) nil))) "
+          "    (fn [x] (+ x 1))))"),
+      "pure_chain");
+
+  auto pure_out = pure_fn.call({});
+  CHECK(pure_out.result.has_value());
+  auto pure_pipe = ok_klisp(pure_out.result.value().as_pipe(), "pure_pipe");
+  auto pure_plan = lazyflow::klisp_bridge::plan_lowered_ops(pure_fn, pure_pipe);
+  CHECK(pure_plan.has_value());
+  if (pure_plan.has_value()) {
+    CHECK(pure_plan.value().size() == 1);
+    CHECK(pure_plan.value()[0].is_fused());
+  }
+
+  auto collect_fn = ok_klisp(
+      klisp::declare_with(
+          dialect, "pure_chain_collect",
+          "(fn [] "
+          "  (pipe/collect "
+          "    (pipe/map "
+          "      (pipe/filter-map "
+          "        (pipe/filter "
+          "          (pipe/map (pipe/from-list [1 2 3 4 5]) (fn [x] (+ x 1))) "
+          "          (fn [x] (> x 2))) "
+          "        (fn [x] (if (> x 3) (some (* x 10)) nil))) "
+          "      (fn [x] (+ x 1)))))"),
+      "pure_chain_collect");
+  lazyflow::klisp_bridge::PipeRegistry registry;
+  lazyflow::Runtime rt(2);
+  auto collected = rt.block_on(lazyflow::klisp_bridge::drive(collect_fn, {}, registry));
+  CHECK(collected.has_value());
+  if (collected.has_value()) {
+    CHECK(ok_klisp(collected.value().to_edn(), "pure_chain_edn") == "[41 51 61]");
+  }
+
+  auto mixed_fn = ok_klisp(
+      klisp::declare_with(
+          dialect, "mixed_chain",
+          "(fn [] "
+          "  (pipe/map "
+          "    (pipe/map "
+          "      (pipe/filter (pipe/from-list [1 2 3]) (fn [x] (> x 0))) "
+          "      (fn [x] (enrich x))) "
+          "    (fn [x] (+ x 1))))"),
+      "mixed_chain");
+  auto mixed_out = mixed_fn.call({});
+  CHECK(mixed_out.result.has_value());
+  auto mixed_pipe = ok_klisp(mixed_out.result.value().as_pipe(), "mixed_pipe");
+  auto mixed_plan = lazyflow::klisp_bridge::plan_lowered_ops(mixed_fn, mixed_pipe);
+  CHECK(mixed_plan.has_value());
+  if (mixed_plan.has_value()) {
+    CHECK(mixed_plan.value().size() == 3);
+    CHECK(mixed_plan.value()[0].is_fused());
+    CHECK(!mixed_plan.value()[1].is_fused());
+    CHECK(mixed_plan.value()[2].is_fused());
+  }
+}
+
+void given_branched_pipe_with_shared_prefix_when_planned_then_reuses_fused_segment() {
+  auto dialect = make_test_dialect();
+  auto fn = ok_klisp(
+      klisp::declare_with(
+          dialect, "shared_prefix",
+          "(fn [] "
+          "  (let [base (pipe/filter (pipe/map (pipe/from-list [1 2 3 4]) (fn [x] (* x 2))) (fn [x] (> x 2))) "
+          "        left (pipe/map base (fn [x] (+ x 1))) "
+          "        right (pipe/map base (fn [x] (+ x 10)))] "
+          "    (pipe/merge (cons left (cons right [])))))"),
+      "shared_prefix");
+
+  auto out = fn.call({});
+  CHECK(out.result.has_value());
+  auto merged = ok_klisp(out.result.value().as_pipe(), "merged_pipe");
+  auto left_pipe = ok_klisp(merged.head_input(0), "left_pipe");
+  auto right_pipe = ok_klisp(merged.head_input(1), "right_pipe");
+
+  lazyflow::klisp_bridge::PrefixCache cache;
+  auto left_plan = lazyflow::klisp_bridge::plan_lowered_ops(fn, left_pipe, &cache);
+  auto right_plan = lazyflow::klisp_bridge::plan_lowered_ops(fn, right_pipe, &cache);
+  CHECK(left_plan.has_value() && right_plan.has_value());
+  if (left_plan.has_value() && right_plan.has_value()) {
+    CHECK(left_plan.value().size() == 1);
+    CHECK(right_plan.value().size() == 1);
+    auto left_steps = left_plan.value()[0].fused_run->last.steps;
+    auto right_earlier = right_plan.value()[0].fused_run->earlier;
+    CHECK(left_steps != nullptr);
+    CHECK(right_earlier != nullptr);
+    if (right_earlier != nullptr) {
+      CHECK(right_earlier->last.steps.get() == left_steps.get());
+      CHECK(right_earlier->last.len == 2);
+    }
+  }
+}
+
+void given_value_heap_budget_when_collect_exceeds_cap_then_fails_and_releases_to_zero() {
+  class AtomicBudget final : public lazyflow::MemoryBudget {
+   public:
+    explicit AtomicBudget(std::size_t cap) : cap_(cap) {}
+    lazyflow::Result<void, lazyflow::MemoryExceeded> charge(std::size_t bytes) override {
+      std::size_t cur = used_.load(std::memory_order_relaxed);
+      for (;;) {
+        if (bytes > cap_ || cur > cap_ - bytes) {
+          return lazyflow::Result<void, lazyflow::MemoryExceeded>::err(lazyflow::MemoryExceeded{});
+        }
+        if (used_.compare_exchange_weak(cur, cur + bytes, std::memory_order_acq_rel,
+                                        std::memory_order_relaxed)) {
+          return lazyflow::Result<void, lazyflow::MemoryExceeded>::ok();
+        }
+      }
+    }
+    void release(std::size_t bytes) noexcept override {
+      used_.fetch_sub(bytes, std::memory_order_acq_rel);
+    }
+    std::size_t used() const noexcept { return used_.load(std::memory_order_acquire); }
+
+   private:
+    std::size_t cap_;
+    std::atomic<std::size_t> used_{0};
+  };
+
+  auto dialect = make_test_dialect();
+  auto fn = ok_klisp(
+      klisp::declare_with(
+          dialect, "big_strings",
+          "(fn [] (pipe/collect (pipe/from-list [\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\" \"cccccccccccccccccccccccccccccccc\"])))"),
+      "big_strings");
+
+  auto budget = std::make_shared<AtomicBudget>(64);
+  lazyflow::klisp_bridge::PipeRegistry registry;
+  lazyflow::klisp_bridge::PipeLimits limits;
+  limits.budget = budget;
+
+  lazyflow::Runtime rt(2);
+  auto res = rt.block_on(lazyflow::klisp_bridge::drive(fn, {}, registry, limits));
+  CHECK(!res.has_value());
+  CHECK(budget->used() == 0);
+}
+
 }
 
 int main() {
@@ -232,5 +381,8 @@ int main() {
   RUN(given_for_each_with_command_when_driven_then_invokes_handler_per_element);
   RUN(given_max_elements_limit_when_exceeded_then_fails_with_budget_error);
   RUN(given_timeout_stage_when_source_too_slow_then_fails_with_timeout);
+  RUN(given_pure_stage_chain_when_planned_then_fuses_into_single_op_and_splits_on_effects);
+  RUN(given_branched_pipe_with_shared_prefix_when_planned_then_reuses_fused_segment);
+  RUN(given_value_heap_budget_when_collect_exceeds_cap_then_fails_and_releases_to_zero);
   return check::finish("test_klisp_bridge");
 }
