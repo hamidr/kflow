@@ -55,5 +55,19 @@ With Nix flakes (`flake-parts`):
 
 ```bash
 nix flake check --no-build
+nix build
 nix develop
+```
+
+## klisp C++ bridge
+
+Include `lazyflow/klisp_bridge.hpp` alongside `klisp.hpp` to lower and run
+`klisp` pipe blueprints (`PipeHeadKind`, `PipeStageKind`, `PipeTerminalKind`)
+with host sources, async commands, `fail`/`recover`, budgets, and cancellation:
+
+```bash
+cmake -S . -B build-klisp -G Ninja \
+  -DLAZYFLOW_KLISP_DIR=/path/to/klisp/klisp-capi
+cmake --build build-klisp
+ctest --test-dir build-klisp --output-on-failure
 ```

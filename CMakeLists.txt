@@ -4,6 +4,7 @@ project(lazyflow_cpp VERSION 0.1.0 LANGUAGES CXX)
 option(LAZYFLOW_BUILD_TESTS "Build lazyflow-cpp test suite" ON)
 option(LAZYFLOW_SANITIZE "Enable ASan and UBSan" OFF)
 option(LAZYFLOW_NO_EXCEPTIONS "Compile library and tests with -fno-exceptions" ON)
+set(LAZYFLOW_KLISP_DIR "" CACHE PATH "Optional path to klisp-capi directory for bridge tests")
 
 add_library(lazyflow STATIC
   src/error.cpp
@@ -63,6 +64,29 @@ if(LAZYFLOW_BUILD_TESTS)
   lazyflow_add_test(test_pipe_core tests/test_pipe_core.cpp)
   lazyflow_add_test(test_pipe_async_time tests/test_pipe_async_time.cpp)
   lazyflow_add_test(test_stack_safety tests/test_stack_safety.cpp)
+
+  if(LAZYFLOW_KLISP_DIR)
+    find_library(KLISP_CAPI_LIB
+      NAMES klisp_capi klisp
+      PATHS
+        "${LAZYFLOW_KLISP_DIR}/target/release"
+        "${LAZYFLOW_KLISP_DIR}/target/debug"
+        "${LAZYFLOW_KLISP_DIR}/build"
+      NO_DEFAULT_PATH
+      REQUIRED
+    )
+    add_executable(test_klisp_bridge tests/test_klisp_bridge.cpp)
+    target_include_directories(test_klisp_bridge PRIVATE "${LAZYFLOW_KLISP_DIR}/include")
+    target_link_libraries(test_klisp_bridge PRIVATE lazyflow::lazyflow "${KLISP_CAPI_LIB}")
+    target_compile_features(test_klisp_bridge PRIVATE cxx_std_20)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+      target_compile_options(test_klisp_bridge PRIVATE -Wall -Wextra -Wpedantic)
+      if(LAZYFLOW_NO_EXCEPTIONS)
+        target_compile_options(test_klisp_bridge PRIVATE -fno-exceptions)
+      endif()
+    endif()
+    add_test(NAME test_klisp_bridge COMMAND test_klisp_bridge)
+  endif()
 endif()
 
 include(GNUInstallDirs)
