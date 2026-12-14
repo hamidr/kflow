@@ -58,17 +58,3 @@ nix flake check --no-build
 nix build
 nix develop
 ```
-
-## klisp C++ bridge
-
-Include `kflow/klisp.hpp` alongside `klisp.hpp` to lower and run `klisp` pipe
-blueprints with pure-stage fusion, shared-prefix segment reuse, host sources,
-async commands, `fail`/`recover`, exact `klisp::Value::heap_bytes()` budgets,
-and cancellation:
-
-```bash
-cmake -S . -B build-klisp -G Ninja \
-  -DKFLOW_KLISP_DIR=/path/to/klisp/klisp-capi
-cmake --build build-klisp
-ctest --test-dir build-klisp --output-on-failure
-```
