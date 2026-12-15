@@ -145,12 +145,17 @@ struct StepAction {
 class StepOperator {
  public:
   virtual ~StepOperator() = default;
+
+  /// Advances this operator one trampoline transition given input and returns the next StepAction.
   virtual StepAction step(StepInput input) = 0;
 
+  /// Moves out the child operator at slot so PullDriver can push it onto the heap stack.
   virtual std::unique_ptr<StepOperator> take_child(std::size_t) { return nullptr; }
 
+  /// Restores a previously taken child operator back into slot after its pull finishes.
   virtual void put_child(std::size_t, std::unique_ptr<StepOperator>) { std::abort(); }
 
+  /// Transfers all owned child operators into out for iterative post-order destruction.
   virtual void drain_children(std::vector<std::unique_ptr<StepOperator>> &) {}
 };
 
@@ -192,8 +197,11 @@ class PlanNode {
   static std::shared_ptr<PlanNode> with_budget(std::shared_ptr<PlanNode> upstream,
                                                std::shared_ptr<MemoryContext> ctx);
 
+  /// Returns the MemoryContext attached directly to root, if root is a WithBudget node.
   static std::shared_ptr<MemoryContext> root_budget(const std::shared_ptr<PlanNode> &root);
 
+  /// Iteratively materializes a PlanNode graph into a StepOperator tree in O(1) OS stack.
+  /// Enforces outer-wins MemoryContext scoping across nested WithBudget nodes.
   static std::unique_ptr<StepOperator> materialize(
       const std::shared_ptr<PlanNode> &root, std::shared_ptr<MemoryContext> outer_budget = {});
 
@@ -225,6 +233,7 @@ class PullDriver {
   PullDriver(const PullDriver &) = delete;
   PullDriver &operator=(const PullDriver &) = delete;
 
+  /// Pulls the next type-erased chunk from the root operator, std::nullopt at EOF, or PipeError.
   StepFuture next_chunk();
 
  private:

@@ -20,6 +20,7 @@ class CancelRegistration {
   CancelRegistration(const CancelRegistration &) = delete;
   CancelRegistration &operator=(const CancelRegistration &) = delete;
 
+  /// Unregisters the associated callback early if it has not yet fired.
   void reset() noexcept;
 
  private:
@@ -33,13 +34,22 @@ class CancelRegistration {
 };
 
 /// Thread-safe cooperative cancellation signal shared across pipeline stages.
+/// Copying a CancelToken shares the underlying cancellation state.
 class CancelToken {
  public:
+  /// Creates a new uncancelled token.
   CancelToken();
 
+  /// Transitions the token to cancelled and invokes all registered callbacks once.
+  /// Subsequent calls are no-ops.
   void cancel() const;
+
+  /// Returns true if cancel() has been called on this token or any of its copies.
   bool is_cancelled() const noexcept;
 
+  /// Registers a callback to run when cancel() is called.
+  /// If the token is already cancelled, invokes callback synchronously and returns
+  /// an empty CancelRegistration.
   CancelRegistration on_cancel(std::function<void()> callback) const;
 
  private:

@@ -22,10 +22,14 @@
 namespace kflow {
 
 /// Public extension point for custom async pull-based sources.
+/// Wrap a factory returning std::unique_ptr<PullOperator<T>> with Pipe<T>::from_pull().
 template <class T>
 class PullOperator {
  public:
   virtual ~PullOperator() = default;
+
+  /// Produces the next non-empty chunk of elements, std::nullopt on end-of-stream,
+  /// or a PipeError on failure.
   virtual Task<Result<std::optional<std::vector<T>>, PipeError>> next_chunk() = 0;
 };
 

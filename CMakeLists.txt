@@ -63,6 +63,7 @@ if(KFLOW_BUILD_TESTS)
   kflow_add_test(test_pipe_core tests/test_pipe_core.cpp)
   kflow_add_test(test_pipe_async_time tests/test_pipe_async_time.cpp)
   kflow_add_test(test_stack_safety tests/test_stack_safety.cpp)
+  kflow_add_test(test_doc_examples tests/test_doc_examples.cpp)
 endif()
 
 include(GNUInstallDirs)

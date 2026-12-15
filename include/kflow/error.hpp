@@ -36,16 +36,31 @@ enum class PipeErrorKind {
 };
 
 /// Error type propagated across pipe stages and terminals.
+/// Supports typed custom payloads retrievable via downcast_ref<T>() without RTTI.
 class PipeError {
  public:
+  /// Creates an I/O error with a descriptive message.
   static PipeError io(std::string message);
+
+  /// Creates an error indicating a closed Channel.
   static PipeError closed();
+
+  /// Creates an error indicating all retry attempts were exhausted.
   static PipeError retry_exhausted();
+
+  /// Creates an error indicating a deadline or timeout elapsed.
   static PipeError timeout();
+
+  /// Creates an error indicating a MemoryBudget rejected a charge.
   static PipeError memory_exceeded();
+
+  /// Creates an error indicating cooperative cancellation via CancelToken.
   static PipeError cancelled();
+
+  /// Creates a Custom error carrying only a message and no typed payload.
   static PipeError custom_message(std::string message);
 
+  /// Creates a Custom error carrying a typed payload of decayed type T.
   template <class T>
   static PipeError custom(T payload, std::string message = "custom error") {
     using Decayed = std::decay_t<T>;
@@ -54,10 +69,14 @@ class PipeError {
                      detail::ErrorPayload{detail::type_tag<Decayed>(), std::move(holder)});
   }
 
+  /// Returns the error category discriminant.
   PipeErrorKind kind() const noexcept { return kind_; }
 
+  /// Returns a human-readable diagnostic message.
   std::string_view message() const noexcept { return message_; }
 
+  /// Returns a pointer to the stored custom payload if kind() is Custom and its
+  /// decayed type matches T; otherwise returns nullptr.
   template <class T>
   const T *downcast_ref() const noexcept {
     using Decayed = std::decay_t<T>;

@@ -1,6 +1,8 @@
 #ifndef KFLOW_KFLOW_HPP
 #define KFLOW_KFLOW_HPP
 
+/// Umbrella header including the full public kflow API.
+
 #include "kflow/budget.hpp"
 #include "kflow/cancel.hpp"
 #include "kflow/channel.hpp"

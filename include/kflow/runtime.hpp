@@ -24,6 +24,7 @@
 namespace kflow {
 
 /// Lazy C++20 coroutine task with symmetric transfer and no exceptions.
+/// Starts suspended and executes when co_awaited or handed to Runtime::spawn/block_on.
 template <class T = void>
 class Task {
  public:
@@ -187,25 +188,34 @@ class Task<void> {
 };
 
 /// Self-contained thread-pool executor and timer wheel for kflow coroutines.
+/// Destroying Runtime signals shutdown and joins the timer and worker threads.
 class Runtime {
  public:
   using Clock = std::chrono::steady_clock;
   using TimePoint = Clock::time_point;
   using Duration = Clock::duration;
 
+  /// Creates a runtime with worker_count threads and one dedicated timer thread.
+  /// Passing 0 selects max(2, std::thread::hardware_concurrency()).
   explicit Runtime(std::size_t worker_count = 0);
   ~Runtime();
 
   Runtime(const Runtime &) = delete;
   Runtime &operator=(const Runtime &) = delete;
 
+  /// Returns the Runtime executing on the current thread, or nullptr outside worker threads.
   static Runtime *current() noexcept;
 
+  /// Enqueues a suspended coroutine handle on the worker ready queue.
   void schedule(std::coroutine_handle<> handle);
+
+  /// Schedules callback to execute on the timer thread at or after deadline.
   void schedule_at(TimePoint deadline, std::function<void()> callback);
 
+  /// Detaches and schedules task to run concurrently on the runtime worker pool.
   void spawn(Task<void> task);
 
+  /// Awaiter that suspends the current coroutine and re-enqueues it on the ready queue.
   struct YieldAwaiter {
     Runtime *runtime;
 
@@ -216,16 +226,22 @@ class Runtime {
     void await_resume() const noexcept {}
   };
 
+  /// Cooperatively yields execution to other ready tasks on this runtime.
   YieldAwaiter yield() noexcept { return YieldAwaiter{this}; }
 
+  /// Sleeps until deadline or until cancel is triggered.
+  /// Returns true if the deadline was reached, false if cancelled early.
   Task<bool> sleep_until(TimePoint deadline, CancelToken cancel = {});
 
+  /// Sleeps for duration or until cancel is triggered.
+  /// Returns true if the duration elapsed, false if cancelled early.
   template <class Rep, class Period>
   Task<bool> sleep_for(std::chrono::duration<Rep, Period> duration, CancelToken cancel = {}) {
     return sleep_until(Clock::now() + std::chrono::duration_cast<Duration>(duration),
                        std::move(cancel));
   }
 
+  /// Races task against deadline, returning task's result or PipeError::timeout().
   template <class T>
   Task<Result<T, PipeError>> race_deadline(Task<Result<T, PipeError>> task, TimePoint deadline) {
     struct Shared {
@@ -298,6 +314,7 @@ class Runtime {
     co_return co_await RaceAwaiter{shared};
   }
 
+  /// Blocks the calling OS thread until task completes and returns its value.
   template <class T>
   T block_on(Task<T> task) {
     struct SyncState {
@@ -324,6 +341,7 @@ class Runtime {
     return std::move(*state->value);
   }
 
+  /// Blocks the calling OS thread until a void task completes.
   void block_on(Task<void> task);
 
  private:

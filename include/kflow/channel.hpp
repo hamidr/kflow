@@ -19,13 +19,17 @@
 namespace kflow {
 
 /// Bounded, back-pressured async channel implementing the verified handoff protocol.
+/// See models/channel_runtime.qnt for the formally verified state machine.
 template <class T>
 class Channel : public std::enable_shared_from_this<Channel<T>> {
  public:
+  /// Creates a bounded channel; a capacity of 0 is clamped to 1.
   static std::shared_ptr<Channel<T>> create(std::size_t capacity) {
     return std::shared_ptr<Channel<T>>(new Channel<T>(capacity == 0 ? 1 : capacity));
   }
 
+  /// Sends value into the channel, suspending when full until space opens,
+  /// the channel closes (PipeError::closed()), or cancel fires (PipeError::cancelled()).
   Task<Result<void, PipeError>> send(T value, CancelToken cancel = {}) {
     struct SendAwaiter {
       std::shared_ptr<Channel<T>> chan;
@@ -104,6 +108,8 @@ class Channel : public std::enable_shared_from_this<Channel<T>> {
         this->shared_from_this(), std::optional<T>(std::move(value)), std::move(cancel), {}, {}};
   }
 
+  /// Receives the next value, suspending when empty until an item arrives,
+  /// the channel is closed and drained (std::nullopt), or cancel fires (PipeError::cancelled()).
   Task<Result<std::optional<T>, PipeError>> recv(CancelToken cancel = {}) {
     struct RecvAwaiter {
       std::shared_ptr<Channel<T>> chan;
@@ -175,6 +181,9 @@ class Channel : public std::enable_shared_from_this<Channel<T>> {
     co_return co_await RecvAwaiter{this->shared_from_this(), std::move(cancel), {}, {}};
   }
 
+  /// Closes the channel idempotently.
+  /// Wakes suspended senders with PipeError::closed() and suspended receivers with std::nullopt.
+  /// Buffered items remain receivable until drained.
   void close() {
     std::vector<std::shared_ptr<SendWaiter>> senders;
     std::vector<std::shared_ptr<RecvWaiter>> receivers;
@@ -207,6 +216,7 @@ class Channel : public std::enable_shared_from_this<Channel<T>> {
     }
   }
 
+  /// Returns true if close() has been called on this channel.
   bool is_closed() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return closed_;
